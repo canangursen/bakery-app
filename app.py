@@ -1,0 +1,122 @@
+import streamlit as st
+import pandas as pd
+import os
+import base64
+import time
+
+st.set_page_config(layout="wide", page_title="Bakery Manager", page_icon="🥖")
+
+# --- Custom Styling ---
+st.markdown("""
+<style>
+    .stExpander { border: 1px solid #ddd; border-radius: 8px; }
+    .tag-red { background-color: #ffebee; color: #c62828; padding: 2px 6px; border-radius: 4px; font-weight: bold; margin-right: 5px; font-size: 0.9em; }
+    .tag-green { background-color: #e8f5e9; color: #2e7d32; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 0.9em; }
+    .tag-yellow { background-color: #fffde7; color: #fbc02d; padding: 2px 6px; border-radius: 4px; font-weight: bold; border: 1px solid #f9a825; font-size: 0.9em; }
+    .tag-blue { background-color: #e3f2fd; color: #1565c0; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 0.9em; }
+    .section-title { font-weight: bold; margin-top: 10px; margin-bottom: 5px; color: #333; }
+</style>
+""", unsafe_allow_html=True)
+
+def show_pdf(file_path):
+    with open(file_path, "rb") as f:
+        base64_pdf = base64.b64encode(f.read()).decode('utf-8')
+    pdf_display = f'<iframe src="data:application/pdf;base64,{base64_pdf}" width="100%" height="600" type="application/pdf"></iframe>'
+    st.markdown(pdf_display, unsafe_allow_html=True)
+
+def refresh_data():
+    os.system("python3 process.py")
+    st.cache_data.clear()
+    time.sleep(1)
+    st.rerun()
+
+st.title("🥖 Bakery Product Manager")
+
+# Sidebar
+with st.sidebar:
+    st.header("Upload")
+    uploaded_files = st.file_uploader("Drop PDFs here", type="pdf", accept_multiple_files=True)
+    if uploaded_files:
+        if not os.path.exists("pdfs"): os.makedirs("pdfs")
+        for uploaded_file in uploaded_files:
+            with open(os.path.join("pdfs", uploaded_file.name), "wb") as f:
+                f.write(uploaded_file.getbuffer())
+        if st.button("Process & Update"):
+            with st.spinner("Processing..."):
+                refresh_data()
+    
+    st.divider()
+    if os.path.exists("products.csv"):
+        df = pd.read_csv("products.csv", sep=None, engine='python', dtype={'Reference': str}).fillna("")
+        
+        st.subheader("Filters")
+        search = st.text_input("Search (Name, E-number...)", placeholder="e.g. E471, Palm, Milk")
+        
+        cat_filter = st.multiselect("Category", df['Category'].unique(), default=df['Category'].unique())
+        lactose_filter = st.checkbox("🥛 Lactose Free Only")
+        palm_filter = st.checkbox("🌴 No Palm Oil")
+    else:
+        df = pd.DataFrame()
+        cat_filter = []
+
+# Main Logic
+if not df.empty:
+    mask = df['Category'].isin(cat_filter)
+    if lactose_filter: mask = mask & (df['LactoseFree'] == 'Yes')
+    if palm_filter: mask = mask & (~df['Oils'].str.contains("Palm", case=False))
+    
+    if search:
+        s = search.lower()
+        mask = mask & (
+            df['Name'].str.lower().str.contains(s) | 
+            df['Ingredients'].str.lower().str.contains(s) |
+            df['Additives'].str.lower().str.contains(s) |
+            df['Reference'].str.contains(s)
+        )
+    
+    results = df[mask]
+    st.write(f"Found {len(results)} products")
+
+    for idx, row in results.iterrows():
+        label = f"[{row['Reference']}] {row['Name']}"
+        with st.expander(label):
+            c1, c2, c3 = st.columns([2, 1, 1])
+            
+            # Column 1: Ingredients & Oils
+            with c1:
+                st.markdown("**Ingredients:**")
+                st.caption(row['Ingredients'])
+                st.markdown(f"**🛢️ Oils:** {row['Oils']}")
+
+            # Column 2: Health Stats
+            with c2:
+                st.markdown("**🧂 Salt:**")
+                st.write(f"{row['Salt']}")
+                
+                st.markdown("**🧪 Artificials (E-Numbers):**")
+                if row['Additives'] != "None":
+                    # Show E-numbers as little badges
+                    badges = "".join([f"<span class='tag-blue'>{x}</span>" for x in row['Additives'].split(", ")])
+                    st.markdown(badges, unsafe_allow_html=True)
+                else:
+                    st.write("None found")
+
+            # Column 3: Allergens & Alerts
+            with c3:
+                st.markdown("**⚠️ Allergens:**")
+                if row['Allergens'] != "None Detected":
+                    badges = "".join([f"<span class='tag-red'>{x}</span>" for x in row['Allergens'].split(", ")])
+                    st.markdown(badges, unsafe_allow_html=True)
+                else:
+                    st.markdown("<span class='tag-green'>Safe</span>", unsafe_allow_html=True)
+                
+                if row['LactoseFree'] == 'Yes':
+                    st.markdown("<br>✅ **Lactose Free**", unsafe_allow_html=True)
+
+                st.divider()
+                if st.button("📄 PDF", key=f"btn_{idx}"):
+                    pdf_path = os.path.join("pdfs", row['Filename'])
+                    if os.path.exists(pdf_path): show_pdf(pdf_path)
+
+else:
+    st.info("Upload PDFs to start.")
