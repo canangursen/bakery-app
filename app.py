@@ -1,10 +1,9 @@
 import streamlit as st
 import pandas as pd
 import os
-import base64
 import time
 
-st.set_page_config(layout="wide", page_title="Bakery Manager", page_icon="🥖")
+st.set_page_config(layout="wide", page_title="Bakery Manager", page_icon="🥖", initial_sidebar_state="collapsed")
 
 # --- Custom Styling ---
 st.markdown("""
@@ -18,12 +17,6 @@ st.markdown("""
     .section-title { font-weight: bold; margin-top: 10px; margin-bottom: 5px; color: #333; }
 </style>
 """, unsafe_allow_html=True)
-
-def show_pdf(file_path):
-    with open(file_path, "rb") as f:
-        base64_pdf = base64.b64encode(f.read()).decode('utf-8')
-    pdf_display = f'<iframe src="data:application/pdf;base64,{base64_pdf}" width="100%" height="600" type="application/pdf"></iframe>'
-    st.markdown(pdf_display, unsafe_allow_html=True)
 
 def refresh_data():
     # This runs the process.py script to update the CSV
@@ -162,9 +155,20 @@ if not df.empty:
                     st.markdown("<br>✅ **Lactose Free**", unsafe_allow_html=True)
 
                 st.divider()
-                if st.button("📄 PDF", key=f"btn_{idx}"):
-                    pdf_path = os.path.join("pdfs", row['Filename'])
-                    if os.path.exists(pdf_path): show_pdf(pdf_path)
+                
+                # --- FIXED DOWNLOAD BUTTON ---
+                pdf_path = os.path.join("pdfs", row['Filename'])
+                if os.path.exists(pdf_path):
+                    with open(pdf_path, "rb") as pdf_file:
+                        st.download_button(
+                            label="📄 Download PDF",
+                            data=pdf_file,
+                            file_name=row['Filename'],
+                            mime="application/pdf",
+                            key=f"btn_{idx}"
+                        )
+                else:
+                    st.caption(f"PDF missing ({row['Filename']})")
 
 else:
     st.info("Upload PDFs to start.")
